@@ -108,6 +108,7 @@ final class WindowManager<Application: ApplicationType>: NSObject, Codable {
         addWorkspaceNotificationObserver(NSWorkspace.didHideApplicationNotification, selector: #selector(applicationDidHide(_:)))
         addWorkspaceNotificationObserver(NSWorkspace.didUnhideApplicationNotification, selector: #selector(applicationDidUnhide(_:)))
         addWorkspaceNotificationObserver(NSWorkspace.activeSpaceDidChangeNotification, selector: #selector(activeSpaceDidChange(_:)))
+        addWorkspaceNotificationObserver(NSWorkspace.didActivateApplicationNotification, selector: #selector(workspaceDidActivateApplication(_:)))
 
         NotificationCenter.default.addObserver(
             self,
@@ -158,6 +159,11 @@ final class WindowManager<Application: ApplicationType>: NSObject, Codable {
         }
         markScreenForReflow(screen)
 //        doMouseFollowsFocus(focusedWindow: focusedWindow)
+    }
+
+    /// The accessibility API only reliably reports focus changes within an application, so changes between applications are picked up here.
+    @objc func workspaceDidActivateApplication(_ notification: Notification) {
+        keepFloatingWindowsInFront()
     }
 
     @objc func applicationDidLaunch(_ notification: Notification) {
@@ -1156,7 +1162,6 @@ extension WindowManager: ApplicationObservationDelegate {
             object: nil
         )
         perform(#selector(applicationActivated(_:)), with: nil, afterDelay: 0.2)
-        keepFloatingWindowsInFront()
     }
 
     /**
@@ -1178,6 +1183,7 @@ extension WindowManager: ApplicationObservationDelegate {
             }
 
             let coveredWindows = self.floatingWindows(coveredBy: focusedWindow)
+            log.debug("Focus moved to \(focusedWindow), which covers \(coveredWindows.count) floating windows")
             guard !coveredWindows.isEmpty else {
                 return
             }
@@ -1221,13 +1227,16 @@ extension WindowManager: ApplicationObservationDelegate {
         guard
             windows.isWindowTracked(tiledWindow),
             !windows.isWindowFloating(tiledWindow),
-            let screen = tiledWindow.screen(),
-            screenManager(for: screen)?.currentLayout?.layoutKey != FloatingLayout<Window>.layoutKey
+            let screen = tiledWindow.screen()
         else {
             return []
         }
 
-        let floatingWindows = windows.activeFloatingWindows(onScreen: screen)
+        // With the floating layout windows are arranged by hand, so only the scratchpad stays in front there.
+        let isFloatingLayout = screenManager(for: screen)?.currentLayout?.layoutKey == FloatingLayout<Window>.layoutKey
+        let floatingWindows = windows.activeFloatingWindows(onScreen: screen).filter {
+            !isFloatingLayout || $0.id() == scratchpadWindow?.id()
+        }
         guard !floatingWindows.isEmpty, let descriptions = CGWindowsInfo<Window>(options: .optionOnScreenOnly, windowID: 0)?.descriptions else {
             return []
         }
