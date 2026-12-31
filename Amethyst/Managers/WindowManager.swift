@@ -815,7 +815,11 @@ extension WindowManager: MouseStateKeeperDelegate {
     }
 
     func swapDraggedWindowWithDropzone(_ draggedWindow: Window) {
-        guard let screen = draggedWindow.screen() else { return }
+        guard userConfiguration.mouseSwapsWindows(), let screen = draggedWindow.screen() else {
+            // Not swapping, so return the window to the frame its layout assigns.
+            markAllScreensForReflow()
+            return
+        }
 
         let windows = activeWindows(on: screen)
 
@@ -825,13 +829,19 @@ extension WindowManager: MouseStateKeeperDelegate {
         if let screenManager: ScreenManager<WindowManager<Application>> = focusedScreenManager(), let layout = screenManager.currentLayout {
             let windowSet = self.windows.windowSet(forActiveWindowsOnScreen: screen)
             if let layoutWindow = layout.windowAtPoint(pointerLocation, of: windowSet, on: screen), let framedWindow = self.windows.window(withID: layoutWindow.id) {
-                executeTransition(.switchWindows(draggedWindow, framedWindow))
+                if framedWindow.id() == draggedWindow.id() {
+                    // Dropped on its own slot. A swap would be a no-op and would not trigger a reflow.
+                    markAllScreensForReflow()
+                } else {
+                    executeTransition(.switchWindows(draggedWindow, framedWindow))
+                }
                 return
             }
         }
 
-        // Ignore if there is no window at that point
+        // If there is no window to swap with at that point, return the window to the frame its layout assigns
         guard let secondWindow = WindowsInformation.alternateWindowForScreenAtPoint(pointerLocation, withWindows: windows, butNot: draggedWindow) else {
+            markAllScreensForReflow()
             return
         }
         executeTransition(.switchWindows(draggedWindow, secondWindow))
@@ -882,10 +892,6 @@ extension WindowManager: ApplicationObservationDelegate {
     }
 
     func application(_ application: AnyApplication<Application>, didMoveWindow window: Window) {
-        guard userConfiguration.mouseSwapsWindows() else {
-            return
-        }
-
         guard let screen = window.screen(), activeWindows(on: screen).contains(window) else {
             return
         }
@@ -935,7 +941,8 @@ extension WindowManager: ApplicationObservationDelegate {
         let ratio = oldFrame.impliedMainPaneRatio(windowFrame: window.frame())
 
         switch mouseStateKeeper.state {
-        case .dragging, .resizing:
+        case .dragging, .moving, .resizing:
+            // resizing from the left or top edge also moves the window, so a resize takes precedence over a move
             // record window and wait for mouse up
             mouseStateKeeper.state = .resizing(screen: screen, ratio: ratio)
         case let .doneDragging(lmbUpMoment):
