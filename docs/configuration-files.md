@@ -88,7 +88,7 @@ A mod is a list of keyboard modifiers. Namely, `option`, `control`, `shift`, and
 | `throw-space-n` | Move the currently focused window to the n-th space; e.g., `throw-space-3` will move the window to the 3rd space. |
 | `throw-space-left` | Move the currently focused window to the space to the left. |
 | `throw-space-right` | Move currently the focused window to the space to the right. |
-| `toggle-float` | Toggle the floating state of the currently focused window; i.e., if it was floating make it tiled and if it was tiled make it floating. |
+| `toggle-float` | Toggle the floating state of the currently focused window; i.e., if it was floating make it tiled and if it was tiled make it floating. A window made floating is centered on its screen and shrunk to at most 70% of the screen in each dimension. |
 | `display-current-layout` | Display the layout HUD with the current layout on each screen. |
 | `toggle-tiling` | Turn on or off tiling entirely. |
 | `enable-tiling` | Turn on tiling. |

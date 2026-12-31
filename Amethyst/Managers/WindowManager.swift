@@ -353,10 +353,46 @@ extension WindowManager {
             return
         }
 
-        let windowChange: Change = windows.isWindowFloating(focusedWindow) ? .add(window: focusedWindow) : .remove(window: focusedWindow)
-        windows.setFloating(!windows.isWindowFloating(focusedWindow), forWindow: focusedWindow)
+        let wasFloating = windows.isWindowFloating(focusedWindow)
+        let windowChange: Change = wasFloating ? .add(window: focusedWindow) : .remove(window: focusedWindow)
+        windows.setFloating(!wasFloating, forWindow: focusedWindow)
         distributeEventToScreen(screen, change: windowChange)
         markScreenForReflow(screen)
+
+        if !wasFloating {
+            DispatchQueue.main.async {
+                self.centerFloatingWindow(focusedWindow, on: screen)
+            }
+        }
+    }
+
+    /// Centers a window that was just set to float, shrinking it if needed so that it visibly stands out from the tiled windows.
+    private func centerFloatingWindow(_ window: Window, on screen: Screen) {
+        let maximumScreenRatio: CGFloat = 0.7
+        let threshold = CGSize(width: 1, height: 1)
+        let screenFrame = screen.adjustedFrame()
+        let windowFrame = window.frame()
+
+        func centeredFrame(size: CGSize) -> CGRect {
+            return CGRect(
+                x: max(screenFrame.minX, (screenFrame.midX - size.width / 2).rounded()),
+                y: max(screenFrame.minY, (screenFrame.midY - size.height / 2).rounded()),
+                width: size.width,
+                height: size.height
+            )
+        }
+
+        let targetSize = CGSize(
+            width: min(windowFrame.width, (screenFrame.width * maximumScreenRatio).rounded()),
+            height: min(windowFrame.height, (screenFrame.height * maximumScreenRatio).rounded())
+        )
+        window.setFrame(centeredFrame(size: targetSize), withThreshold: threshold)
+
+        // Applications can refuse a size, so center again using the size the window actually has.
+        let actualSize = window.frame().size
+        if actualSize != targetSize {
+            window.setFrame(centeredFrame(size: actualSize), withThreshold: threshold)
+        }
     }
 
     func distributeEventToScreen(_ screen: Screen, change: Change<Window>) {
