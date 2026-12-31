@@ -194,6 +194,18 @@
         "mod": "mod1",
         "key": "x"
     },
+    "toggle-scratchpad-1": {
+        "mod": "mod1",
+        "key": "1"
+    },
+    "toggle-scratchpad-2": {
+        "mod": "mod1",
+        "key": "2"
+    },
+    "toggle-scratchpad-3": {
+        "mod": "mod1",
+        "key": "3"
+    },
     "toggle-tiling": {
         "mod": "mod2",
         "key": "t"

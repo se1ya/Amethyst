@@ -235,7 +235,13 @@ class HotKeyManager<Application: ApplicationType>: NSObject {
         }
 
         constructCommandWithCommandKey(CommandKey.toggleScratchpad.rawValue) {
-            windowManager.toggleScratchpad()
+            windowManager.toggleScratchpad(slot: 1)
+        }
+
+        scratchpadSlots.forEach { slot in
+            self.constructCommandWithCommandKey("\(CommandKey.toggleScratchpad.rawValue)-\(slot)") {
+                windowManager.toggleScratchpad(slot: slot)
+            }
         }
 
         constructCommandWithCommandKey(CommandKey.toggleTiling.rawValue) {
@@ -452,6 +458,9 @@ class HotKeyManager<Application: ApplicationType>: NSObject {
         hotKeyNameToDefaultsKey.append(["Toggle float for focused window", CommandKey.toggleFloat.rawValue])
         hotKeyNameToDefaultsKey.append(["Assign focused window to scratchpad", CommandKey.assignScratchpad.rawValue])
         hotKeyNameToDefaultsKey.append(["Show or hide scratchpad", CommandKey.toggleScratchpad.rawValue])
+        scratchpadSlots.forEach { slot in
+            hotKeyNameToDefaultsKey.append(["Show or hide scratchpad \(slot)", "\(CommandKey.toggleScratchpad.rawValue)-\(slot)"])
+        }
         hotKeyNameToDefaultsKey.append(["Display current layout", CommandKey.displayCurrentLayout.rawValue])
         hotKeyNameToDefaultsKey.append(["Toggle focus follows mouse", CommandKey.toggleFocusFollowsMouse.rawValue])
         hotKeyNameToDefaultsKey.append(["Toggle global tiling", CommandKey.toggleTiling.rawValue])

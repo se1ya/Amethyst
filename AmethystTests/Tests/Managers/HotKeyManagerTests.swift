@@ -20,6 +20,12 @@ class HotKeyManagerTests: QuickSpec {
                 expect(screenCommands.count).to(equal(7))
             }
 
+            it("has a command for each scratchpad slot") {
+                let keyMapping = HotKeyManager<SIApplication>.hotKeyNameToDefaultsKey()
+                let slotCommands = keyMapping.filter { $0[1].hasPrefix("\(CommandKey.toggleScratchpad.rawValue)-") }
+                expect(slotCommands.count).to(equal(scratchpadSlots.count))
+            }
+
             it("registers a handler for the reset layouts command") {
                 let keyMapping = HotKeyManager<SIApplication>.hotKeyNameToDefaultsKey()
                 let resetCommands = keyMapping.filter { $0[1] == CommandKey.resetLayouts.rawValue }
