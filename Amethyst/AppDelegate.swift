@@ -94,7 +94,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let hideMenuBarIcon: Bool = UserConfiguration.shared.hideMenuBarIcon()
         statusItem?.isVisible = !hideMenuBarIcon
 
-        versionMenuItem?.title = "Version \(shortVersion) (\(version))"
+        versionMenuItem?.title = "Version \(shortVersion) dev (\(version))"
         toggleGlobalTilingMenuItem?.title = "Disable"
 
         startAtLoginMenuItem?.state = (LoginServiceKit.isExistLoginItems(at: Bundle.main.bundlePath) ? .on : .off)
