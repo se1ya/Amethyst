@@ -23,7 +23,7 @@ Amethyst will pick up a config file located at `~/.amethyst.yml` or `~/.config/a
 | `float-small-windows` | `true` if windows smaller than the `small-window-size` threshold should be floating by default (default `true`). |
 | `small-window-size` | Pixel threshold for `float-small-windows`. Windows with both width and height below this value are considered small (in px, default `500`). |
 | `mouse-follows-focus` | `true` if the mouse should move position to the center of a window when it becomes focused (default `false`). Note that this is largely incompatible with `focus-follows-mouse`. |
-| `focus-follows-mouse` | `true` if the windows underneath the mouse should become focused as the mouse moves (default `false`). Note that this is largely incompatible with `mouse-follows-focus` |
+| `focus-follows-mouse` | `true` if the windows underneath the mouse should become focused as the mouse moves (default `false`). Windows are focused without being raised, so floating windows stay in front. Note that this is largely incompatible with `mouse-follows-focus` |
 | `mouse-swaps-windows` | `true` if dragging and dropping windows on to each other should swap their positions (default `false`). |
 | `mouse-resizes-windows` | `true` if changing the frame of a window with the mouse should update the layout to accommodate the change (default `false`). Note that not all layouts will be able to respond to the change. |
 | `enables-layout-hud` | `true` to display the name of the layout when a new layout is selected (default `true`). |

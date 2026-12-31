@@ -78,6 +78,14 @@ final class TestWindow: WindowType {
         return false
     }
 
+    func focusWithoutRaising() -> Bool {
+        return false
+    }
+
+    func bringToFront() -> Bool {
+        return false
+    }
+
     func minimize() -> Bool {
       return false
     }

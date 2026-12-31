@@ -1045,6 +1045,7 @@ extension WindowManager: ApplicationObservationDelegate {
         }
 
         lastFocusDate = Date()
+        keepFloatingWindowsInFront()
 
         if pendingTabDetection.removeValue(forKey: window.id()) != nil {
             completeTabDetection(for: window, on: screen)
@@ -1152,6 +1153,52 @@ extension WindowManager: ApplicationObservationDelegate {
             object: nil
         )
         perform(#selector(applicationActivated(_:)), with: nil, afterDelay: 0.2)
+        keepFloatingWindowsInFront()
+    }
+
+    /**
+     Raises the floating windows that the focused tiled window covers.
+
+     Windows of the focused application itself are left alone, as raising one of those would also focus it.
+     */
+    private func keepFloatingWindowsInFront() {
+        // Clicking a window focuses it before it has come to the front.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            guard
+                let focusedWindow = Window.currentlyFocused(),
+                self.windows.isWindowTracked(focusedWindow),
+                !self.windows.isWindowFloating(focusedWindow),
+                let screen = focusedWindow.screen(),
+                self.screenManager(for: screen)?.currentLayout?.layoutKey != FloatingLayout<Window>.layoutKey
+            else {
+                return
+            }
+
+            let floatingWindows = self.windows.activeWindows(onScreen: screen).filter {
+                self.windows.isWindowFloating($0) && $0.pid() != focusedWindow.pid()
+            }
+
+            guard !floatingWindows.isEmpty, let descriptions = CGWindowsInfo<Window>(options: .optionOnScreenOnly, windowID: 0)?.descriptions else {
+                return
+            }
+
+            // The descriptions are ordered from front to back.
+            let orderedIDs = descriptions.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
+            guard let focusedIndex = orderedIDs.firstIndex(of: focusedWindow.cgID()) else {
+                return
+            }
+
+            let focusedFrame = focusedWindow.frame()
+            let coveredIDs = orderedIDs.suffix(from: focusedIndex + 1)
+
+            // Raise the rearmost window first to keep their order.
+            for windowID in coveredIDs.reversed() {
+                guard let window = floatingWindows.first(where: { $0.cgID() == windowID }), window.frame().intersects(focusedFrame) else {
+                    continue
+                }
+                window.bringToFront()
+            }
+        }
     }
 }
 

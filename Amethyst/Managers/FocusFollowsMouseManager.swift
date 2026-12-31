@@ -15,6 +15,7 @@ protocol FocusFollowsMouseManagerDelegate: AnyObject {
     associatedtype Window: WindowType
     typealias Screen = Window.Screen
     func windows(onScreen screen: Screen) -> [Window]
+    func isWindowFloating(_ window: Window) -> Bool
 }
 
 class FocusFollowsMouseManager<Delegate: FocusFollowsMouseManagerDelegate> {
@@ -24,6 +25,7 @@ class FocusFollowsMouseManager<Delegate: FocusFollowsMouseManagerDelegate> {
     weak var delegate: Delegate?
 
     private var lastMouseFocusTime = Date.distantPast
+    private var lastMouseFocusedWindowID: Window.WindowID?
 
     private let userConfiguration: UserConfiguration
     private let disposeBag = DisposeBag()
@@ -66,20 +68,34 @@ class FocusFollowsMouseManager<Delegate: FocusFollowsMouseManagerDelegate> {
             return
         }
 
-        if let focusedWindow = Window.currentlyFocused() {
-            // If the point is already in the frame of the focused window do nothing.
-            guard !focusedWindow.frame().contains(mousePoint) else {
+        let focusedWindow = Window.currentlyFocused()
+
+        if let focusedWindow = focusedWindow, focusedWindow.frame().contains(mousePoint) {
+            // If the point is already in the frame of the focused window do nothing, unless there is a floating window that could be in front of it.
+            guard windows.contains(where: { $0.id() == focusedWindow.id() }), windows.contains(where: { window in
+                window.id() != focusedWindow.id() && delegate?.isWindowFloating(window) == true && window.frame().contains(mousePoint)
+            }) else {
                 return
             }
         }
 
-        guard let topWindow = WindowsInformation.topWindowForScreenAtPoint(mousePoint, withWindows: windows) else {
+        guard
+            let topWindow = WindowsInformation.topWindowForScreenAtPoint(mousePoint, withWindows: windows),
+            topWindow.id() != focusedWindow?.id()
+        else {
+            return
+        }
+
+        // Focusing takes a moment, and the mouse keeps moving in the meantime.
+        guard topWindow.id() != lastMouseFocusedWindowID || Date().timeIntervalSince(lastMouseFocusTime) > 0.2 else {
             return
         }
 
         self.lastMouseFocusTime = Date()
+        self.lastMouseFocusedWindowID = topWindow.id()
 
-        topWindow.focus()
+        // Raising the window would cover floating windows as soon as the mouse leaves them.
+        topWindow.focusWithoutRaising()
     }
 
     func recentlyTriggeredFocusFollowsMouse() -> Bool {

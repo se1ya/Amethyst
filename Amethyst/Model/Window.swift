@@ -94,6 +94,22 @@ protocol WindowType: Equatable {
      */
     @discardableResult func focus() -> Bool
 
+    /**
+     Focuses the window but leaves it where it is in the window order, so that it does not cover windows in front of it.
+
+     - Returns:
+     `true` if the window was successfully focused, `false` otherwise.
+     */
+    @discardableResult func focusWithoutRaising() -> Bool
+
+    /**
+     Brings the window to the front without focusing it.
+
+     - Returns:
+     `true` if the window was successfully raised, `false` otherwise.
+     */
+    @discardableResult func bringToFront() -> Bool
+
     @discardableResult func minimize() -> Bool
 
     /// Brings a minimized window back.
@@ -332,6 +348,56 @@ extension AXWindow: WindowType {
      What a mess. See: https://github.com/Hammerspoon/hammerspoon/issues/370#issuecomment-545545468
      */
     @discardableResult override func focus() -> Bool {
+        guard makeKeyWindow() else {
+            return false
+        }
+
+        guard super.raise() else {
+            return false
+        }
+
+        guard UserConfiguration.shared.mouseFollowsFocus() else {
+            return true
+        }
+
+        let windowFrame = frame()
+        let mouseCursorPoint = NSPoint(x: windowFrame.midX, y: windowFrame.midY)
+        guard let mouseMoveEvent = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: mouseCursorPoint, mouseButton: .left) else {
+            return true
+        }
+        mouseMoveEvent.flags = CGEventFlags(rawValue: 0)
+        mouseMoveEvent.post(tap: CGEventTapLocation.cghidEventTap)
+
+        return true
+    }
+
+    @discardableResult func focusWithoutRaising() -> Bool {
+        guard let previousWindow = AXWindow.currentlyFocused(), previousWindow.pid() == pid(), previousWindow.cgID() != cgID() else {
+            return makeKeyWindow()
+        }
+
+        // An application that is already in front does not switch its key window on its own, so tell it that one window is deactivated and the other one activated.
+        // Some applications get confused if both happen at the same time, hence the delay.
+        guard previousWindow.postActivationEvent(isActive: false) else {
+            return false
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            guard self.postActivationEvent(isActive: true) else {
+                return
+            }
+            self.makeKeyWindow()
+        }
+
+        return true
+    }
+
+    @discardableResult func bringToFront() -> Bool {
+        return super.raise()
+    }
+
+    /// Activates the application with this window as its key window.
+    @discardableResult private func makeKeyWindow() -> Bool {
         let pid = self.pid()
         var wid = self.cgID()
         var psn = ProcessSerialNumber()
@@ -362,23 +428,26 @@ extension AXWindow: WindowType {
             }
         }
 
-        guard super.raise() else {
+        return true
+    }
+
+    private func postActivationEvent(isActive: Bool) -> Bool {
+        var wid = self.cgID()
+        var psn = ProcessSerialNumber()
+
+        guard GetProcessForPID(pid(), &psn) == noErr else {
             return false
         }
 
-        guard UserConfiguration.shared.mouseFollowsFocus() else {
-            return true
+        var bytes = [UInt8](repeating: 0, count: 0xf8)
+        bytes[0x04] = 0xF8
+        bytes[0x08] = 0x0D
+        bytes[0x8a] = isActive ? 0x01 : 0x02
+        memcpy(&bytes[0x3c], &wid, MemoryLayout<UInt32>.size)
+        let cgStatus = bytes.withUnsafeMutableBufferPointer { pointer in
+            return SLPSPostEventRecordTo(&psn, &pointer.baseAddress!.pointee)
         }
-
-        let windowFrame = frame()
-        let mouseCursorPoint = NSPoint(x: windowFrame.midX, y: windowFrame.midY)
-        guard let mouseMoveEvent = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: mouseCursorPoint, mouseButton: .left) else {
-            return true
-        }
-        mouseMoveEvent.flags = CGEventFlags(rawValue: 0)
-        mouseMoveEvent.post(tap: CGEventTapLocation.cghidEventTap)
-
-        return true
+        return cgStatus == .success
     }
 
     @discardableResult func minimize() -> Bool {
