@@ -110,6 +110,8 @@ And defines the following commands, mostly a mapping to xmonad key combinations.
 | `mod1 + g` | Focus Screen 5 |
 | `mod2 + g` | Throw focused window to screen 5 |
 | `mod1 + t` | Toggle float for focused window |
+| `mod1 + c` | Assign focused window to scratchpad, or release it |
+| `mod1 + x` | Show or hide scratchpad |
 | `mod1 + i` | Display current layout |
 | `mod2 + t` | Toggle global tiling |
 | `mod1 + a` | Select tall layout |

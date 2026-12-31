@@ -89,6 +89,8 @@ A mod is a list of keyboard modifiers. Namely, `option`, `control`, `shift`, and
 | `throw-space-left` | Move the currently focused window to the space to the left. |
 | `throw-space-right` | Move currently the focused window to the space to the right. |
 | `toggle-float` | Toggle the floating state of the currently focused window; i.e., if it was floating make it tiled and if it was tiled make it floating. A window made floating is centered on its screen and shrunk to at most 70% of the screen in each dimension. |
+| `assign-scratchpad` | Make the currently focused window the scratchpad: a floating window that can be shown and hidden from anywhere. If it already is the scratchpad it is released and tiled again. |
+| `toggle-scratchpad` | Show the scratchpad on the current space, or hide it by minimizing it if it is focused. |
 | `display-current-layout` | Display the layout HUD with the current layout on each screen. |
 | `toggle-tiling` | Turn on or off tiling entirely. |
 | `enable-tiling` | Turn on tiling. |

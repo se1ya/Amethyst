@@ -132,6 +132,8 @@ enum CommandKey: String {
     case throwSpaceLeft = "throw-space-left"
     case throwSpaceRight = "throw-space-right"
     case toggleFloat = "toggle-float"
+    case assignScratchpad = "assign-scratchpad"
+    case toggleScratchpad = "toggle-scratchpad"
     case displayCurrentLayout = "display-current-layout"
     case toggleTiling = "toggle-tiling"
     case enableTiling = "enable-tiling"

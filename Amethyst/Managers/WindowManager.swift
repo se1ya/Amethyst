@@ -68,6 +68,12 @@ final class WindowManager<Application: ApplicationType>: NSObject, Codable {
     private var earlyFocusedWindows: Set<Window.WindowID> = []
     private var eventQueue: [PendingEvent] = []
 
+    /// The window that can be shown and hidden from anywhere. See `toggleScratchpad`.
+    private var scratchpadWindow: Window?
+
+    /// The screen the scratchpad was on when it was hidden, so that it comes back there.
+    private var scratchpadScreenID: String?
+
     private lazy var mouseStateKeeper = MouseStateKeeper(delegate: self)
     private lazy var applicationEventHandler = ApplicationEventHandler(delegate: self)
     private let userConfiguration: UserConfiguration
@@ -408,6 +414,124 @@ extension WindowManager {
         }
     }
 
+    /// Makes the focused window the scratchpad, or releases it back into the layout if it already is.
+    func toggleScratchpadAssignmentForFocusedWindow() {
+        guard
+            let focusedWindow = Window.currentlyFocused(),
+            let screen = focusedWindow.screen(),
+            windows.isWindowTracked(focusedWindow)
+        else {
+            return
+        }
+
+        let previousWindow = scratchpadWindow
+        scratchpadWindow = nil
+        scratchpadScreenID = nil
+        if let previousWindow = previousWindow {
+            setFloating(false, forTrackedWindow: previousWindow)
+        }
+
+        guard previousWindow?.id() != focusedWindow.id() else {
+            displayScratchpadHUD(title: "Scratchpad Released", on: screen)
+            return
+        }
+
+        scratchpadWindow = focusedWindow
+        setFloating(true, forTrackedWindow: focusedWindow)
+        displayScratchpadHUD(title: "Scratchpad Assigned", on: screen)
+
+        DispatchQueue.main.async {
+            self.centerFloatingWindow(focusedWindow, on: screen)
+        }
+    }
+
+    /**
+     Hides the scratchpad if it is focused, and brings it to the front otherwise.
+
+     It is hidden by minimizing it, and always comes back on the screen it was on, on the space that is current there.
+     */
+    func toggleScratchpad() {
+        let focusedScreen = focusedScreenManager()?.screen ?? screens.screenManagers.first?.screen
+
+        // The element of a closed window does not have a frame anymore.
+        guard let window = scratchpadWindow, !window.frame().isNull, !window.frame().isEmpty else {
+            scratchpadWindow = nil
+            scratchpadScreenID = nil
+            if let focusedScreen = focusedScreen {
+                displayScratchpadHUD(title: "No Scratchpad", on: focusedScreen)
+            }
+            return
+        }
+
+        guard !window.isMinimized(), window.isOnScreen() else {
+            // Hiding the scratchpad moves the focus elsewhere, so the focused screen says nothing about where it should come back.
+            // The remembered screen can be gone if a display was disconnected.
+            let rememberedScreen = screens.screenManagers.first { $0.screen?.screenID() == scratchpadScreenID }?.screen
+            showScratchpad(window, on: rememberedScreen ?? window.screen() ?? focusedScreen)
+            scratchpadScreenID = nil
+            return
+        }
+
+        if window.isFocused() {
+            scratchpadScreenID = window.screen()?.screenID()
+            window.minimize()
+        } else {
+            window.focus()
+        }
+    }
+
+    /// Brings the scratchpad to the current space of a screen, whether it is minimized or open on another space.
+    private func showScratchpad(_ window: Window, on targetScreen: Screen?) {
+        let currentSpace = targetScreen.flatMap { CGSpacesInfo<Window>.currentSpaceForScreen($0) }
+        let targetSpace = currentSpace?.type == CGSSpaceTypeUser ? currentSpace : nil
+
+        func moveToTargetSpaceIfNeeded() {
+            guard let targetSpace = targetSpace, CGWindowsInfo.windowSpace(window) != targetSpace.id else {
+                return
+            }
+            log.debug("Moving scratchpad to space \(targetSpace.id)")
+            targetSpace.requestMove(ofWindowWithID: window.cgID())
+        }
+
+        if let application = NSRunningApplication(processIdentifier: window.pid()), application.isHidden {
+            application.unhide()
+        }
+
+        moveToTargetSpaceIfNeeded()
+        window.unminimize()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            // A minimized window comes back on the space it was minimized on, so move it again if the first move did not stick.
+            // Focusing it before it has moved would switch to that space instead.
+            moveToTargetSpaceIfNeeded()
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                if let targetScreen = targetScreen, window.screen()?.screenID() != targetScreen.screenID() {
+                    self.centerFloatingWindow(window, on: targetScreen)
+                }
+                window.focus()
+            }
+        }
+    }
+
+    private func setFloating(_ floating: Bool, forTrackedWindow window: Window) {
+        guard windows.isWindowTracked(window), windows.isWindowFloating(window) != floating, let screen = window.screen() else {
+            return
+        }
+
+        windows.setFloating(floating, forWindow: window)
+        distributeEventToScreen(screen, change: floating ? .remove(window: window) : .add(window: window))
+        markScreenForReflow(screen)
+    }
+
+    private func displayScratchpadHUD(title: String, on screen: Screen) {
+        guard userConfiguration.enablesLayoutHUD() else {
+            return
+        }
+
+        screenManager(for: screen)?.displayCustomHUD(title: title)
+    }
+
     func distributeEventToScreen(_ screen: Screen, change: Change<Window>) {
         screens.distributeEventToScreen(screen, change: change)
     }
@@ -617,6 +741,13 @@ extension WindowManager {
     }
 
     private func determineFloatForWindow(_ window: Window, application: AnyApplication<Application>, force: Bool) throws {
+        // Minimizing a window stops tracking it, so the scratchpad comes through here every time it is shown.
+        if window.id() == scratchpadWindow?.id() {
+            scratchpadWindow = window
+            windows.setFloating(true, forWindow: window)
+            return
+        }
+
         switch application.defaultFloatForWindow(window) {
         case .unreliable where !force:
             throw TrackingError.unreliableFloating

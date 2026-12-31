@@ -96,6 +96,12 @@ protocol WindowType: Equatable {
 
     @discardableResult func minimize() -> Bool
 
+    /// Brings a minimized window back.
+    func unminimize()
+
+    /// Whether or not the window is currently minimized.
+    func isMinimized() -> Bool
+
     /**
      Moves the window to a screen.
      
@@ -377,6 +383,14 @@ extension AXWindow: WindowType {
 
     @discardableResult func minimize() -> Bool {
         super.minimize()
+        return isWindowMinimized()
+    }
+
+    func unminimize() {
+        unMinimize()
+    }
+
+    func isMinimized() -> Bool {
         return isWindowMinimized()
     }
 

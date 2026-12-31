@@ -82,6 +82,14 @@ final class TestWindow: WindowType {
       return false
     }
 
+    func unminimize() {
+
+    }
+
+    func isMinimized() -> Bool {
+        return false
+    }
+
     func moveScaled(to screen: Screen) {
 
     }
