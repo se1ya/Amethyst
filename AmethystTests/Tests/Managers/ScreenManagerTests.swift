@@ -106,6 +106,51 @@ class ScreenManagerTests: QuickSpec {
             }
         }
 
+        describe("layout selections") {
+            func screenManager(layoutKeys: [String]) -> ScreenManager<TestDelegate> {
+                let configuration = UserConfiguration(storage: TestConfigurationStorage())
+                configuration.setLayoutKeys(layoutKeys)
+                let screen = TestScreen(frame: CGRect(origin: .zero, size: CGSize(width: 2000, height: 1000)))
+                return ScreenManager<TestDelegate>(screen: screen, delegate: TestDelegate(), userConfiguration: configuration)
+            }
+
+            let firstSpace = Space(id: 1, type: CGSSpaceTypeUser, uuid: "first")
+            let secondSpace = Space(id: 2, type: CGSSpaceTypeUser, uuid: "second")
+
+            it("restores the selected layout of each space") {
+                let manager = screenManager(layoutKeys: ["tall", "wide", "fullscreen"])
+                let selections = [
+                    "first": LayoutSelection(index: 2, key: "fullscreen"),
+                    "second": LayoutSelection(index: 1, key: "wide")
+                ]
+                manager.restoreLayoutSelections(selections)
+
+                manager.updateSpace(to: firstSpace)
+                expect(manager.currentLayout?.layoutKey).to(equal("fullscreen"))
+                expect(manager.layoutSelections()).to(equal(selections))
+
+                manager.updateSpace(to: secondSpace)
+                expect(manager.currentLayout?.layoutKey).to(equal("wide"))
+                expect(manager.layoutSelections()).to(equal(selections))
+            }
+
+            it("finds the layout by key when the list of layouts has changed") {
+                let manager = screenManager(layoutKeys: ["wide", "tall"])
+                manager.restoreLayoutSelections(["first": LayoutSelection(index: 1, key: "wide")])
+
+                manager.updateSpace(to: firstSpace)
+                expect(manager.currentLayout?.layoutKey).to(equal("wide"))
+            }
+
+            it("falls back to the first layout when the selected one is gone") {
+                let manager = screenManager(layoutKeys: ["tall", "wide"])
+                manager.restoreLayoutSelections(["first": LayoutSelection(index: 1, key: "fullscreen")])
+
+                manager.updateSpace(to: firstSpace)
+                expect(manager.currentLayout?.layoutKey).to(equal("tall"))
+            }
+        }
+
         describe("coding") {
             it("decodes layouts") {
                 let configuration = UserConfiguration(storage: TestConfigurationStorage())

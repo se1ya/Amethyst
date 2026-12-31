@@ -17,6 +17,12 @@ struct LayoutMenuItemInfo {
     let isSelected: Bool
 }
 
+/// The layout selected on a space. The key guards against the index pointing at a different layout after the configured list changes.
+struct LayoutSelection: Codable, Equatable {
+    let index: Int
+    let key: String
+}
+
 protocol ScreenManagerDelegate: AnyObject {
     associatedtype Window: WindowType
     func applyWindowLimit(forScreenManager screenManager: ScreenManager<Self>, minimizingIn range: (_ windowCount: Int) -> Range<Int>)
@@ -31,6 +37,7 @@ final class ScreenManager<Delegate: ScreenManagerDelegate>: NSObject, Codable {
 
     enum CodingKeys: String, CodingKey {
         case layoutsBySpaceUUID
+        case layoutSelectionsBySpaceUUID
     }
 
     weak var delegate: Delegate?
@@ -56,6 +63,9 @@ final class ScreenManager<Delegate: ScreenManagerDelegate>: NSObject, Codable {
     private var currentLayoutIndexBySpaceUUID: [String: Int] = [:]
     private var layoutsBySpaceUUID: [String: [Layout<Window>]] = [:]
     private var currentLayoutIndex: Int = 0
+
+    /// Selections carried over from a reset or a previous launch, applied the first time each space is shown.
+    private var restoredLayoutSelections: [String: LayoutSelection] = [:]
     var previousLayoutKey: String?
     var currentLayout: Layout<Window>? {
         guard !layouts.isEmpty else {
@@ -99,6 +109,8 @@ final class ScreenManager<Delegate: ScreenManagerDelegate>: NSObject, Codable {
         self.layoutsBySpaceUUID = try layoutsBySpaceUUID.mapValues { keyedLayouts -> [Layout<Window>] in
             return try ScreenManager<Delegate>.decodedLayouts(from: keyedLayouts, userConfiguration: UserConfiguration.shared)
         }
+
+        self.restoredLayoutSelections = try values.decodeIfPresent([String: LayoutSelection].self, forKey: .layoutSelectionsBySpaceUUID) ?? [:]
 
         layoutNameWindowController = LayoutNameWindowController(windowNibName: "LayoutNameWindow")
     }
@@ -150,6 +162,42 @@ final class ScreenManager<Delegate: ScreenManagerDelegate>: NSObject, Codable {
             }
         }
         try values.encode(layoutsBySpaceUUID, forKey: .layoutsBySpaceUUID)
+        try values.encode(layoutSelections(), forKey: .layoutSelectionsBySpaceUUID)
+    }
+
+    /// The selected layout of every known space, by space UUID.
+    func layoutSelections() -> [String: LayoutSelection] {
+        var indexes = currentLayoutIndexBySpaceUUID
+        if let space = space {
+            indexes[space.uuid] = currentLayoutIndex
+        }
+
+        // Spaces that have not been shown yet keep the selection they were restored with.
+        var selections = restoredLayoutSelections
+        for (uuid, index) in indexes {
+            guard let layouts = layoutsBySpaceUUID[uuid], layouts.indices.contains(index) else {
+                continue
+            }
+            selections[uuid] = LayoutSelection(index: index, key: layouts[index].layoutKey)
+        }
+        return selections
+    }
+
+    /// Provides the selections to apply as spaces are shown for the first time.
+    func restoreLayoutSelections(_ selections: [String: LayoutSelection]) {
+        restoredLayoutSelections = selections
+    }
+
+    private func restoredLayoutIndex(forSpaceUUID uuid: String) -> Int? {
+        guard let selection = restoredLayoutSelections[uuid] else {
+            return nil
+        }
+
+        if layouts.indices.contains(selection.index), layouts[selection.index].layoutKey == selection.key {
+            return selection.index
+        }
+
+        return layouts.firstIndex { $0.layoutKey == selection.key }
     }
 
     func updateScreen(to screen: Screen) {
@@ -163,14 +211,16 @@ final class ScreenManager<Delegate: ScreenManagerDelegate>: NSObject, Codable {
 
         self.space = space
 
-        setCurrentLayoutIndex(currentLayoutIndexBySpaceUUID[space.uuid] ?? 0, changingSpace: true)
-
         if let layouts = layoutsBySpaceUUID[space.uuid] {
             self.layouts = layouts
         } else {
             self.layouts = LayoutType.layoutsWithConfiguration(userConfiguration)
             layoutsBySpaceUUID[space.uuid] = layouts
         }
+
+        // The index refers to the layouts of the new space, so those have to be in place first.
+        let index = currentLayoutIndexBySpaceUUID[space.uuid] ?? restoredLayoutIndex(forSpaceUUID: space.uuid) ?? 0
+        setCurrentLayoutIndex(index, changingSpace: true)
     }
 
     func distributeEvent(_ change: Change<Window>) {

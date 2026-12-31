@@ -118,8 +118,9 @@ final class WindowManager<Application: ApplicationType>: NSObject, Codable {
         NotificationCenter.default.removeObserver(self)
     }
 
+    /// Discards the state of all layouts, such as pane ratios, but keeps which layout is selected on each space.
     func reset() {
-        screens = Screens()
+        screens = Screens(layoutSelections: screens.layoutSelections())
         reevaluateWindows()
         screens.updateScreens(windowManager: self)
     }

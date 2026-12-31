@@ -95,7 +95,7 @@ A mod is a list of keyboard modifiers. Namely, `option`, `control`, `shift`, and
 | `disable-tiling` | Turn off tiling. |
 | `reevaluate-windows` | Rerun the current layout's algorithm. |
 | `toggle-focus-follows-mouse` | Turn on or off `focus-follows-mouse`. |
-| `reset-layouts` | Reset all layouts, discarding the stored window frames. Same as the "Reset Layouts" menu item. |
+| `reset-layouts` | Reset all layouts, discarding the stored window frames. Each space keeps its selected layout. Same as the "Reset Layouts" menu item. |
 | `relaunch-amethyst` | Automatically quit and reopen Amethyst. |
 
 ### Layout Selection

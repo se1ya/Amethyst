@@ -18,7 +18,23 @@ extension WindowManager {
         private(set) var screenManagers: [ScreenManager<WindowManager<Application>>] = []
         private var screenManagersCache: [String: ScreenManager<WindowManager<Application>>] = [:]
 
+        /// Selections to hand to screen managers as they are created, by screen ID and then space UUID.
+        private var restoredLayoutSelections: [String: [String: LayoutSelection]] = [:]
+
         init() {}
+
+        init(layoutSelections: [String: [String: LayoutSelection]]) {
+            restoredLayoutSelections = layoutSelections
+        }
+
+        /// The selected layout of every known space, by screen ID and then space UUID.
+        func layoutSelections() -> [String: [String: LayoutSelection]] {
+            var selections = restoredLayoutSelections
+            for (screenID, screenManager) in screenManagersCache {
+                selections[screenID] = screenManager.layoutSelections()
+            }
+            return selections
+        }
 
         func updateSpaces() {
             guard let screensInfo = CGScreensInfo<Window>() else {
@@ -77,11 +93,17 @@ extension WindowManager {
                     continue
                 }
 
-                let screenManager = screenManagersCache[screenID] ?? ScreenManager<WindowManager<Application>>(
-                    screen: screen,
-                    delegate: windowManager,
-                    userConfiguration: UserConfiguration.shared
-                )
+                let screenManager: ScreenManager<WindowManager<Application>>
+                if let cachedScreenManager = screenManagersCache[screenID] {
+                    screenManager = cachedScreenManager
+                } else {
+                    screenManager = ScreenManager<WindowManager<Application>>(
+                        screen: screen,
+                        delegate: windowManager,
+                        userConfiguration: UserConfiguration.shared
+                    )
+                    screenManager.restoreLayoutSelections(restoredLayoutSelections[screenID] ?? [:])
+                }
                 screenManager.delegate = windowManager
                 screenManager.updateScreen(to: screen)
 
