@@ -30,9 +30,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @IBOutlet var toggleGlobalTilingMenuItem: NSMenuItem?
     @IBOutlet var layoutsMenuItem: NSMenuItem?
 
+    #if DEBUG
+    /// Logs to `build/amethyst-debug.log` in the source directory, starting over with each launch.
+    private func addDebugLogFile() {
+        let sourceDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let logDirectory = sourceDirectory.appendingPathComponent("build")
+        let logFile = logDirectory.appendingPathComponent("amethyst-debug.log")
+
+        try? FileManager.default.createDirectory(at: logDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: logFile)
+
+        let destination = FileDestination()
+        destination.logFileURL = logFile
+        log.addDestination(destination)
+    }
+    #endif
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
             log.addDestination(ConsoleDestination())
+            addDebugLogFile()
         #endif
 
         if CommandLine.arguments.contains("--log") {
