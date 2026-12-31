@@ -136,12 +136,21 @@ extension WindowManager {
                 }
             }
 
-            guard let windowIndex = windows.firstIndex(of: window) else {
-                windows.append(otherWindow)
+            // Windows are matched by ID, as the same window can be represented by different elements.
+            let otherWindowIndex = windows.firstIndex { $0.id() == otherWindow.id() }
+
+            guard let windowIndex = windows.firstIndex(where: { $0.id() == window.id() }) else {
+                if otherWindowIndex == nil {
+                    windows.append(otherWindow)
+                }
                 return false
             }
 
-            let otherWindowIndex = windows.firstIndex(of: otherWindow)
+            guard windowIndex != otherWindowIndex else {
+                windows[windowIndex] = otherWindow
+                return true
+            }
+
             windows[windowIndex] = otherWindow
 
             if let otherWindowIndex {
@@ -159,11 +168,15 @@ extension WindowManager {
                 }
             }
 
-            if windows.firstIndex(of: window) == nil {
+            // Windows are matched by ID, as the same window can be represented by different elements.
+            if !isWindowTracked(window) {
                 windows.append(window)
             }
 
-            guard let windowIndex = windows.firstIndex(of: window), let otherWindowIndex = windows.firstIndex(of: otherWindow) else {
+            guard
+                let windowIndex = windows.firstIndex(where: { $0.id() == window.id() }),
+                let otherWindowIndex = windows.firstIndex(where: { $0.id() == otherWindow.id() })
+            else {
                 return false
             }
 
@@ -229,7 +242,7 @@ extension WindowManager {
 
             let snapshotFloatingMap = floatingMap
             let snapshotActiveIDCache = activeIDCache
-            let snapshotWindowsByID = Dictionary(uniqueKeysWithValues: windows.map { ($0.id(), $0) })
+            let snapshotWindowsByID = Dictionary(windows.map { ($0.id(), $0) }, uniquingKeysWith: { first, _ in first })
 
             return WindowSet<Window>(
                 windows: layoutWindows,
