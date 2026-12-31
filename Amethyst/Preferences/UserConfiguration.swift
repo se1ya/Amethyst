@@ -493,7 +493,9 @@ class UserConfiguration: NSObject {
                 return
             }
 
-            DispatchQueue.global(qos: .userInitiated).async {
+            // Commands read and change the same window and layout state as the accessibility notifications, which are handled on the main thread.
+            // That state is not synchronized, so commands have to run there as well.
+            DispatchQueue.main.async {
                 handler()
             }
         }
