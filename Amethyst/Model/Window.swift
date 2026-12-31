@@ -103,7 +103,9 @@ protocol WindowType: Equatable {
     @discardableResult func focusWithoutRaising() -> Bool
 
     /**
-     Brings the window to the front without focusing it.
+     Brings the window to the front without moving the mouse.
+
+     This also focuses the window, as macOS does not let a window go in front of the focused window of another application.
 
      - Returns:
      `true` if the window was successfully raised, `false` otherwise.
@@ -393,7 +395,7 @@ extension AXWindow: WindowType {
     }
 
     @discardableResult func bringToFront() -> Bool {
-        return super.raise()
+        return makeKeyWindow() && super.raise()
     }
 
     /// Activates the application with this window as its key window.

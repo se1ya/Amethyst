@@ -74,6 +74,9 @@ final class WindowManager<Application: ApplicationType>: NSObject, Codable {
     /// The screen the scratchpad was on when it was hidden, so that it comes back there.
     private var scratchpadScreenID: String?
 
+    /// The focused window that floating windows were last raised above, and when. Guards against doing so in a loop.
+    private var lastFloatingRaise: (focusedWindowID: Window.WindowID, date: Date)?
+
     private lazy var mouseStateKeeper = MouseStateKeeper(delegate: self)
     private lazy var applicationEventHandler = ApplicationEventHandler(delegate: self)
     private let userConfiguration: UserConfiguration
@@ -1159,45 +1162,67 @@ extension WindowManager: ApplicationObservationDelegate {
     /**
      Raises the floating windows that the focused tiled window covers.
 
-     Windows of the focused application itself are left alone, as raising one of those would also focus it.
+     A window can only be raised above the focused window of another application by focusing it, so this briefly focuses the floating windows and then hands the focus back.
      */
     private func keepFloatingWindowsInFront() {
         // Clicking a window focuses it before it has come to the front.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            guard
-                let focusedWindow = Window.currentlyFocused(),
-                self.windows.isWindowTracked(focusedWindow),
-                !self.windows.isWindowFloating(focusedWindow),
-                let screen = focusedWindow.screen(),
-                self.screenManager(for: screen)?.currentLayout?.layoutKey != FloatingLayout<Window>.layoutKey
-            else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            // Changing the focus while a button is pressed would interrupt a drag or a text selection.
+            guard NSEvent.pressedMouseButtons == 0 else {
+                self.keepFloatingWindowsInFront()
                 return
             }
 
-            let floatingWindows = self.windows.activeWindows(onScreen: screen).filter {
-                self.windows.isWindowFloating($0) && $0.pid() != focusedWindow.pid()
-            }
-
-            guard !floatingWindows.isEmpty, let descriptions = CGWindowsInfo<Window>(options: .optionOnScreenOnly, windowID: 0)?.descriptions else {
+            guard let focusedWindow = Window.currentlyFocused() else {
                 return
             }
 
-            // The descriptions are ordered from front to back.
-            let orderedIDs = descriptions.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
-            guard let focusedIndex = orderedIDs.firstIndex(of: focusedWindow.cgID()) else {
+            let coveredWindows = self.floatingWindows(coveredBy: focusedWindow)
+            guard !coveredWindows.isEmpty else {
                 return
             }
 
-            let focusedFrame = focusedWindow.frame()
-            let coveredIDs = orderedIDs.suffix(from: focusedIndex + 1)
+            if let lastRaise = self.lastFloatingRaise, lastRaise.focusedWindowID == focusedWindow.id(), Date().timeIntervalSince(lastRaise.date) < 1 {
+                return
+            }
+            self.lastFloatingRaise = (focusedWindowID: focusedWindow.id(), date: Date())
 
-            // Raise the rearmost window first to keep their order.
-            for windowID in coveredIDs.reversed() {
-                guard let window = floatingWindows.first(where: { $0.cgID() == windowID }), window.frame().intersects(focusedFrame) else {
-                    continue
-                }
+            log.debug("Raising \(coveredWindows.count) floating windows above \(focusedWindow)")
+            for window in coveredWindows {
                 window.bringToFront()
             }
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                focusedWindow.focusWithoutRaising()
+            }
+        }
+    }
+
+    /// The floating windows that are behind a tiled window and overlap it, from back to front.
+    private func floatingWindows(coveredBy tiledWindow: Window) -> [Window] {
+        guard
+            windows.isWindowTracked(tiledWindow),
+            !windows.isWindowFloating(tiledWindow),
+            let screen = tiledWindow.screen(),
+            screenManager(for: screen)?.currentLayout?.layoutKey != FloatingLayout<Window>.layoutKey
+        else {
+            return []
+        }
+
+        let floatingWindows = windows.activeWindows(onScreen: screen).filter { windows.isWindowFloating($0) }
+        guard !floatingWindows.isEmpty, let descriptions = CGWindowsInfo<Window>(options: .optionOnScreenOnly, windowID: 0)?.descriptions else {
+            return []
+        }
+
+        // The descriptions are ordered from front to back.
+        let orderedIDs = descriptions.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
+        guard let tiledIndex = orderedIDs.firstIndex(of: tiledWindow.cgID()) else {
+            return []
+        }
+
+        let tiledFrame = tiledWindow.frame()
+        return orderedIDs.suffix(from: tiledIndex + 1).reversed().compactMap { windowID in
+            floatingWindows.first { $0.cgID() == windowID && $0.frame().intersects(tiledFrame) }
         }
     }
 }
