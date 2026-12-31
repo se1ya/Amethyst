@@ -97,7 +97,7 @@ class FocusFollowsMouseManager<Delegate: FocusFollowsMouseManagerDelegate> {
         self.lastMouseFocusedWindowID = topWindow.id()
 
         // Raising the window would cover floating windows as soon as the mouse leaves them.
-        topWindow.focusWithoutRaising()
+        topWindow.focusWithoutRaising(simulatingClick: true)
     }
 
     func recentlyTriggeredFocusFollowsMouse() -> Bool {

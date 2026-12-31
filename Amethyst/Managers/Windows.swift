@@ -32,15 +32,19 @@ extension WindowManager {
         }
 
         func activeWindows(onScreen screen: Screen) -> [Window] {
-            return visibleWindows(onScreen: screen).filter { !isWindowFloating($0) }
+            return visibleWindows(among: windows.filter { !isWindowFloating($0) }, onScreen: screen)
         }
 
         func activeFloatingWindows(onScreen screen: Screen) -> [Window] {
-            return visibleWindows(onScreen: screen).filter { isWindowFloating($0) }
+            return visibleWindows(among: windows.filter { isWindowFloating($0) }, onScreen: screen)
         }
 
-        /// The tiled and floating windows on the current space of a screen.
-        private func visibleWindows(onScreen screen: Screen) -> [Window] {
+        /// The candidates that are on the current space of a screen.
+        private func visibleWindows(among candidates: [Window], onScreen screen: Screen) -> [Window] {
+            guard !candidates.isEmpty else {
+                return []
+            }
+
             guard let screenID = screen.screenID() else {
                 return []
             }
@@ -50,7 +54,7 @@ extension WindowManager {
                 return []
             }
 
-            let screenWindows = windows.filter { window in
+            let screenWindows = candidates.filter { window in
                 let space = CGWindowsInfo.windowSpace(window)
 
                 guard let windowScreen = window.screen(), currentSpace.id == space else {

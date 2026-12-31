@@ -97,10 +97,13 @@ protocol WindowType: Equatable {
     /**
      Focuses the window but leaves it where it is in the window order, so that it does not cover windows in front of it.
 
+     - Parameters:
+        - simulatingClick: Whether to make the window the key window of its application with a simulated click. Some applications bring their window to the front in response to that. Without it, the application decides which of its windows becomes the key window.
+
      - Returns:
      `true` if the window was successfully focused, `false` otherwise.
      */
-    @discardableResult func focusWithoutRaising() -> Bool
+    @discardableResult func focusWithoutRaising(simulatingClick: Bool) -> Bool
 
     /**
      Brings the window to the front without moving the mouse.
@@ -373,7 +376,11 @@ extension AXWindow: WindowType {
         return true
     }
 
-    @discardableResult func focusWithoutRaising() -> Bool {
+    @discardableResult func focusWithoutRaising(simulatingClick: Bool) -> Bool {
+        guard simulatingClick else {
+            return activateApplication()
+        }
+
         guard let previousWindow = AXWindow.currentlyFocused(), previousWindow.pid() == pid(), previousWindow.cgID() != cgID() else {
             return makeKeyWindow()
         }
@@ -398,20 +405,27 @@ extension AXWindow: WindowType {
         return makeKeyWindow() && super.raise()
     }
 
-    /// Activates the application with this window as its key window.
-    @discardableResult private func makeKeyWindow() -> Bool {
-        let pid = self.pid()
-        var wid = self.cgID()
+    /// Activates the application for this window, without bringing the window to the front.
+    private func activateApplication() -> Bool {
         var psn = ProcessSerialNumber()
-        let status = GetProcessForPID(pid, &psn)
 
-        guard status == noErr else {
+        guard GetProcessForPID(pid(), &psn) == noErr else {
             return false
         }
 
-        var cgStatus = _SLPSSetFrontProcessWithOptions(&psn, wid, kCPSUserGenerated)
+        return _SLPSSetFrontProcessWithOptions(&psn, cgID(), kCPSUserGenerated) == .success
+    }
 
-        guard cgStatus == .success else {
+    /// Activates the application with this window as its key window.
+    @discardableResult private func makeKeyWindow() -> Bool {
+        guard activateApplication() else {
+            return false
+        }
+
+        var wid = self.cgID()
+        var psn = ProcessSerialNumber()
+
+        guard GetProcessForPID(pid(), &psn) == noErr else {
             return false
         }
 
@@ -422,7 +436,7 @@ extension AXWindow: WindowType {
             bytes[0x3a] = 0x10
             memcpy(&bytes[0x3c], &wid, MemoryLayout<UInt32>.size)
             memset(&bytes[0x20], 0xFF, 0x10)
-            cgStatus = bytes.withUnsafeMutableBufferPointer { pointer in
+            let cgStatus = bytes.withUnsafeMutableBufferPointer { pointer in
                 return SLPSPostEventRecordTo(&psn, &pointer.baseAddress!.pointee)
             }
             guard cgStatus == .success else {

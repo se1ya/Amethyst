@@ -31,6 +31,18 @@ enum TrackingError: Error {
  */
 private let mouseMoveClickSpeedTolerance: TimeInterval = 0.3
 
+/// The ways to hand the focus back to a tiled window after raising floating windows.
+private enum FocusReturn {
+    /// Simulates a click, which reliably focuses the right window.
+    case simulatedClick
+
+    /// Only activates the application.
+    case activation
+
+    /// The application covers floating windows either way, so they are not raised above it.
+    case impossible
+}
+
 final class WindowManager<Application: ApplicationType>: NSObject, Codable {
     typealias Window = Application.Window
     typealias Screen = Window.Screen
@@ -76,6 +88,15 @@ final class WindowManager<Application: ApplicationType>: NSObject, Codable {
 
     /// The focused window that floating windows were last raised above, and when. Guards against doing so in a loop.
     private var lastFloatingRaise: (focusedWindowID: Window.WindowID, date: Date)?
+    private var isRaisingFloatingWindows = false
+
+    /// Identifies the most recent check for covered floating windows, so that a new one replaces those that are still pending.
+    private var floatingCheckID = 0
+
+    /// How to hand the focus back to applications that bring their window to the front when they get it back.
+    private var focusReturns: [pid_t: FocusReturn] = [:]
+
+    private var mouseUpMonitor: Any?
 
     private lazy var mouseStateKeeper = MouseStateKeeper(delegate: self)
     private lazy var applicationEventHandler = ApplicationEventHandler(delegate: self)
@@ -117,6 +138,11 @@ final class WindowManager<Application: ApplicationType>: NSObject, Codable {
             object: nil
         )
 
+        // Clicking a window of the application that is already active raises it without any notification.
+        mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+            self?.keepFloatingWindowsInFront()
+        }
+
         installApplicationMonitor()
 
         reevaluateWindows()
@@ -124,6 +150,9 @@ final class WindowManager<Application: ApplicationType>: NSObject, Codable {
     }
 
     deinit {
+        if let mouseUpMonitor = mouseUpMonitor {
+            NSEvent.removeMonitor(mouseUpMonitor)
+        }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
     }
@@ -1170,11 +1199,28 @@ extension WindowManager: ApplicationObservationDelegate {
      A window can only be raised above the focused window of another application by focusing it, so this briefly focuses the floating windows and then hands the focus back.
      */
     private func keepFloatingWindowsInFront() {
-        // Clicking a window focuses it before it has come to the front.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        guard !isRaisingFloatingWindows else {
+            return
+        }
+
+        floatingCheckID += 1
+        // A window comes to the front some time after it was focused, so check more than once.
+        checkForCoveredFloatingWindows(checkID: floatingCheckID, delays: [0.02, 0.04, 0.08])
+    }
+
+    private func checkForCoveredFloatingWindows(checkID: Int, delays: [TimeInterval]) {
+        guard let delay = delays.first else {
+            return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard checkID == self.floatingCheckID, !self.isRaisingFloatingWindows else {
+                return
+            }
+
             // Changing the focus while a button is pressed would interrupt a drag or a text selection.
             guard NSEvent.pressedMouseButtons == 0 else {
-                self.keepFloatingWindowsInFront()
+                self.checkForCoveredFloatingWindows(checkID: checkID, delays: delays)
                 return
             }
 
@@ -1183,8 +1229,12 @@ extension WindowManager: ApplicationObservationDelegate {
             }
 
             let coveredWindows = self.floatingWindows(coveredBy: focusedWindow)
-            log.debug("Focus moved to \(focusedWindow), which covers \(coveredWindows.count) floating windows")
             guard !coveredWindows.isEmpty else {
+                self.checkForCoveredFloatingWindows(checkID: checkID, delays: Array(delays.dropFirst()))
+                return
+            }
+
+            guard self.focusReturns[focusedWindow.pid()] != .impossible else {
                 return
             }
 
@@ -1193,33 +1243,62 @@ extension WindowManager: ApplicationObservationDelegate {
             }
             self.lastFloatingRaise = (focusedWindowID: focusedWindow.id(), date: Date())
 
-            self.raiseFloatingWindows(above: focusedWindow, remainingAttempts: 5)
+            log.debug("Raising \(coveredWindows.count) floating windows above \(focusedWindow)")
+            self.isRaisingFloatingWindows = true
+            self.raise(coveredWindows, above: focusedWindow, attempt: 0)
         }
     }
 
-    /// Focuses the floating windows covered by a tiled window until they are in front of it, and then hands the focus back.
-    private func raiseFloatingWindows(above tiledWindow: Window, remainingAttempts: Int) {
-        let coveredWindows = floatingWindows(coveredBy: tiledWindow)
-
-        // Activating an application takes a moment, and its windows cannot be raised before that.
-        guard !coveredWindows.isEmpty, remainingAttempts > 0 else {
-            log.debug("Handing focus back to \(tiledWindow), floating windows still covered: \(coveredWindows.count)")
-            tiledWindow.focusWithoutRaising()
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                log.debug("Floating windows covered after handing focus back: \(self.floatingWindows(coveredBy: tiledWindow).count)")
+    /// Focuses floating windows until they are in front of a tiled window, and then hands the focus back. The time in between is visible, so it is kept short.
+    private func raise(_ floatingWindows: [Window], above tiledWindow: Window, attempt: Int) {
+        let maximumAttempts = 25
+        let order = windowOrder()
+        let isInFront = floatingWindows.allSatisfy { window in
+            guard let index = order.firstIndex(of: window.cgID()), let tiledIndex = order.firstIndex(of: tiledWindow.cgID()) else {
+                return true
             }
+            return index < tiledIndex
+        }
+
+        guard !isInFront, attempt < maximumAttempts else {
+            isRaisingFloatingWindows = false
+            returnFocus(to: tiledWindow, didRaise: isInFront, attempts: attempt)
             return
         }
 
-        log.debug("Raising \(coveredWindows.count) floating windows above \(tiledWindow)")
-        for window in coveredWindows {
-            window.bringToFront()
+        // Activating an application takes a moment, and its windows cannot be raised before that, so try again every now and then.
+        if attempt % 5 == 0 {
+            for window in floatingWindows {
+                window.bringToFront()
+            }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            self.raiseFloatingWindows(above: tiledWindow, remainingAttempts: remainingAttempts - 1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+            self.raise(floatingWindows, above: tiledWindow, attempt: attempt + 1)
         }
+    }
+
+    private func returnFocus(to tiledWindow: Window, didRaise: Bool, attempts: Int) {
+        let pid = tiledWindow.pid()
+        let focusReturn = focusReturns[pid] ?? .simulatedClick
+        log.debug("Returning focus to \(tiledWindow) with \(focusReturn), floating windows are in front: \(didRaise), attempts: \(attempts)")
+        tiledWindow.focusWithoutRaising(simulatingClick: focusReturn == .simulatedClick)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard didRaise, Window.currentlyFocused()?.id() == tiledWindow.id(), !self.floatingWindows(coveredBy: tiledWindow).isEmpty else {
+                return
+            }
+
+            let nextFocusReturn: FocusReturn = focusReturn == .simulatedClick ? .activation : .impossible
+            log.debug("\(tiledWindow) came to the front by itself after \(focusReturn), using \(nextFocusReturn) from now on")
+            self.focusReturns[pid] = nextFocusReturn
+        }
+    }
+
+    /// The IDs of all visible windows from front to back.
+    private func windowOrder() -> [CGWindowID] {
+        let descriptions = CGWindowsInfo<Window>(options: .optionOnScreenOnly, windowID: 0)?.descriptions ?? []
+        return descriptions.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
     }
 
     /// The floating windows that are behind a tiled window and overlap it, from back to front.
@@ -1237,12 +1316,11 @@ extension WindowManager: ApplicationObservationDelegate {
         let floatingWindows = windows.activeFloatingWindows(onScreen: screen).filter {
             !isFloatingLayout || $0.id() == scratchpadWindow?.id()
         }
-        guard !floatingWindows.isEmpty, let descriptions = CGWindowsInfo<Window>(options: .optionOnScreenOnly, windowID: 0)?.descriptions else {
+        guard !floatingWindows.isEmpty else {
             return []
         }
 
-        // The descriptions are ordered from front to back.
-        let orderedIDs = descriptions.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
+        let orderedIDs = windowOrder()
         guard let tiledIndex = orderedIDs.firstIndex(of: tiledWindow.cgID()) else {
             return []
         }

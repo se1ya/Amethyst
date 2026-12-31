@@ -78,7 +78,7 @@ final class TestWindow: WindowType {
         return false
     }
 
-    func focusWithoutRaising() -> Bool {
+    func focusWithoutRaising(simulatingClick: Bool) -> Bool {
         return false
     }
 
