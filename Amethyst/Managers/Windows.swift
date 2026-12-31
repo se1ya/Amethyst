@@ -32,6 +32,15 @@ extension WindowManager {
         }
 
         func activeWindows(onScreen screen: Screen) -> [Window] {
+            return visibleWindows(onScreen: screen).filter { !isWindowFloating($0) }
+        }
+
+        func activeFloatingWindows(onScreen screen: Screen) -> [Window] {
+            return visibleWindows(onScreen: screen).filter { isWindowFloating($0) }
+        }
+
+        /// The tiled and floating windows on the current space of a screen.
+        private func visibleWindows(onScreen screen: Screen) -> [Window] {
             guard let screenID = screen.screenID() else {
                 return []
             }
@@ -50,9 +59,8 @@ extension WindowManager {
 
                 let isActive = self.isWindowActive(window)
                 let isHidden = self.isWindowHidden(window)
-                let isFloating = self.isWindowFloating(window)
 
-                return windowScreen.screenID() == screen.screenID() && isActive && !isHidden && !isFloating
+                return windowScreen.screenID() == screen.screenID() && isActive && !isHidden
             }
 
             return screenWindows

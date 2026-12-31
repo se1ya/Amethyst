@@ -1187,14 +1187,32 @@ extension WindowManager: ApplicationObservationDelegate {
             }
             self.lastFloatingRaise = (focusedWindowID: focusedWindow.id(), date: Date())
 
-            log.debug("Raising \(coveredWindows.count) floating windows above \(focusedWindow)")
-            for window in coveredWindows {
-                window.bringToFront()
-            }
+            self.raiseFloatingWindows(above: focusedWindow, remainingAttempts: 5)
+        }
+    }
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                focusedWindow.focusWithoutRaising()
+    /// Focuses the floating windows covered by a tiled window until they are in front of it, and then hands the focus back.
+    private func raiseFloatingWindows(above tiledWindow: Window, remainingAttempts: Int) {
+        let coveredWindows = floatingWindows(coveredBy: tiledWindow)
+
+        // Activating an application takes a moment, and its windows cannot be raised before that.
+        guard !coveredWindows.isEmpty, remainingAttempts > 0 else {
+            log.debug("Handing focus back to \(tiledWindow), floating windows still covered: \(coveredWindows.count)")
+            tiledWindow.focusWithoutRaising()
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                log.debug("Floating windows covered after handing focus back: \(self.floatingWindows(coveredBy: tiledWindow).count)")
             }
+            return
+        }
+
+        log.debug("Raising \(coveredWindows.count) floating windows above \(tiledWindow)")
+        for window in coveredWindows {
+            window.bringToFront()
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            self.raiseFloatingWindows(above: tiledWindow, remainingAttempts: remainingAttempts - 1)
         }
     }
 
@@ -1209,7 +1227,7 @@ extension WindowManager: ApplicationObservationDelegate {
             return []
         }
 
-        let floatingWindows = windows.activeWindows(onScreen: screen).filter { windows.isWindowFloating($0) }
+        let floatingWindows = windows.activeFloatingWindows(onScreen: screen)
         guard !floatingWindows.isEmpty, let descriptions = CGWindowsInfo<Window>(options: .optionOnScreenOnly, windowID: 0)?.descriptions else {
             return []
         }
@@ -1348,6 +1366,10 @@ extension WindowManager: WindowTransitionTarget {
 extension WindowManager: FocusTransitionTarget {
     func windows(onScreen screen: Screen) -> [Window] {
         return windows.activeWindows(onScreen: screen)
+    }
+
+    func floatingWindows(onScreen screen: Screen) -> [Window] {
+        return windows.activeFloatingWindows(onScreen: screen)
     }
 
     func executeTransition(_ transition: FocusTransition<Window>) {

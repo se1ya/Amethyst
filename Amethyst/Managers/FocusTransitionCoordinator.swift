@@ -26,7 +26,7 @@ protocol FocusTransitionTarget: AnyObject {
     func lastFocusedWindow(on screen: Screen) -> Window?
     func screen(at index: Int) -> Screen?
     func windows(onScreen screen: Screen) -> [Window]
-    func isWindowFloating(_ window: Window) -> Bool
+    func floatingWindows(onScreen screen: Screen) -> [Window]
     func nextWindowIDClockwise(on screen: Screen) -> Window.WindowID?
     func nextWindowIDCounterClockwise(on screen: Screen) -> Window.WindowID?
     func nextScreenIndexClockwise(from screen: Screen) -> Int
@@ -197,7 +197,7 @@ extension FocusTransitionCoordinator: FocusFollowsMouseManagerDelegate {
         return target?.windows(onScreen: screen) ?? []
     }
 
-    func isWindowFloating(_ window: Window) -> Bool {
-        return target?.isWindowFloating(window) ?? false
+    func floatingWindows(onScreen screen: Screen) -> [Window] {
+        return target?.floatingWindows(onScreen: screen) ?? []
     }
 }

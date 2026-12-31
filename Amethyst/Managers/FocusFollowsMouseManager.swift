@@ -15,7 +15,7 @@ protocol FocusFollowsMouseManagerDelegate: AnyObject {
     associatedtype Window: WindowType
     typealias Screen = Window.Screen
     func windows(onScreen screen: Screen) -> [Window]
-    func isWindowFloating(_ window: Window) -> Bool
+    func floatingWindows(onScreen screen: Screen) -> [Window]
 }
 
 class FocusFollowsMouseManager<Delegate: FocusFollowsMouseManagerDelegate> {
@@ -64,16 +64,18 @@ class FocusFollowsMouseManager<Delegate: FocusFollowsMouseManagerDelegate> {
             return
         }
 
-        guard let windows = delegate?.windows(onScreen: screen) else {
+        guard let tiledWindows = delegate?.windows(onScreen: screen), let floatingWindows = delegate?.floatingWindows(onScreen: screen) else {
             return
         }
+
+        let windows = tiledWindows + floatingWindows
 
         let focusedWindow = Window.currentlyFocused()
 
         if let focusedWindow = focusedWindow, focusedWindow.frame().contains(mousePoint) {
             // If the point is already in the frame of the focused window do nothing, unless there is a floating window that could be in front of it.
-            guard windows.contains(where: { $0.id() == focusedWindow.id() }), windows.contains(where: { window in
-                window.id() != focusedWindow.id() && delegate?.isWindowFloating(window) == true && window.frame().contains(mousePoint)
+            guard windows.contains(where: { $0.id() == focusedWindow.id() }), floatingWindows.contains(where: { window in
+                window.id() != focusedWindow.id() && window.frame().contains(mousePoint)
             }) else {
                 return
             }
